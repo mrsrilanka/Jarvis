@@ -1,5 +1,6 @@
-# Run with:  podman compose up -d --build            (server only — Mac or Linux)
-#            podman compose --profile voice up -d --build   (server + voice — Linux mini PC)
+# Run with:  podman compose up -d --build                              (server only — Mac or Linux)
+#            podman compose --profile voice up -d --build                (server + voice — Linux host)
+#            podman compose --profile voice --profile face up -d --build (+ optional face recognition)
 services:
   server:
     build:
@@ -29,9 +30,30 @@ services:
       JARVIS_SERVER: http://server:8080
     volumes:
       - ./config.yaml:/app/config.yaml:ro,Z
+      - ./household:/household:z
       - jarvis-cache:/cache
     devices:
       - /dev/snd:/dev/snd
+    group_add:
+      - keep-groups
+    restart: unless-stopped
+
+  vision:
+    profiles: ["face"]
+    build:
+      context: .
+      dockerfile: vision/Containerfile
+    image: localhost/jarvis-vision:latest
+    container_name: jarvis-vision
+    depends_on: [server]
+    environment:
+      JARVIS_CONFIG: /app/config.yaml
+      JARVIS_SERVER: http://server:8080
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro,Z
+      - ./household:/household:z
+    devices:
+      - /dev/video0:/dev/video0
     group_add:
       - keep-groups
     restart: unless-stopped

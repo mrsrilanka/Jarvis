@@ -13,6 +13,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import threading
 import tempfile
 import time
 from pathlib import Path
@@ -29,7 +30,9 @@ log = logging.getLogger("jarvis.voice")
 cfg_path = Path(os.getenv("JARVIS_CONFIG", ROOT / "config.yaml"))
 if not cfg_path.exists():
     cfg_path = ROOT / "config.example.yaml"
-VCFG = yaml.safe_load(cfg_path.read_text()).get("voice", {})
+_CFG = yaml.safe_load(cfg_path.read_text())
+VCFG = _CFG.get("voice", {})
+PCFG = _CFG.get("people", {}) or {}
 SERVER = os.getenv("JARVIS_SERVER", VCFG.get("server_url", "http://localhost:8080")).rstrip("/")
 
 RATE = 16000
@@ -111,6 +114,38 @@ def main():
     log.info("loading whisper '%s' (first run downloads it)", wmodel)
     whisper = WhisperModel(wmodel, device="cpu", compute_type="int8")
 
+    speaker_id = None
+    if PCFG.get("voice_id"):
+        try:
+            from speaker_id import SpeakerID
+            speaker_id = SpeakerID(threshold=float(PCFG.get("voice_threshold", 0.30)),
+                                   adapt=bool(PCFG.get("voice_adapt", True)))
+        except Exception as e:
+            log.warning("voice recognition disabled: %s", e)
+
+    # Speak greetings the server queues (for example when the camera sees someone),
+    # but only while Jarvis isn't already busy with a question.
+    busy = threading.Lock()
+
+    def greeter():
+        while True:
+            time.sleep(1.0)
+            if not busy.acquire(blocking=False):
+                continue
+            try:
+                try:
+                    text = httpx.get(f"{SERVER}/api/say", timeout=3).json().get("text", "")
+                except Exception:
+                    text = ""
+                if text:
+                    set_state("speaking", text)
+                    speak(text)
+                    set_state("idle")
+            finally:
+                busy.release()
+
+    threading.Thread(target=greeter, daemon=True).start()
+
     max_secs = float(VCFG.get("max_listen_seconds", 10))
     silence_secs = float(VCFG.get("silence_seconds", 1.2))
 
@@ -129,40 +164,59 @@ def main():
 
             # ---- wake word heard ----
             log.info("wake word (%.2f)", max(scores.values()))
-            set_state("listening")
-            chime()
-            while not audio_q.empty():  # drop audio captured during the chime
-                audio_q.get_nowait()
-
-            chunks, quiet, started = [], 0.0, time.time()
-            noise_floor = None
-            while time.time() - started < max_secs:
-                f = audio_q.get()
-                chunks.append(f)
-                rms = float(np.sqrt(np.mean((f.astype(np.float32) / 32768) ** 2)))
-                noise_floor = rms if noise_floor is None else min(noise_floor * 1.02 + 1e-5, rms + 0.002)
-                speaking = rms > max(0.012, noise_floor * 3)
-                quiet = 0.0 if speaking else quiet + FRAME / RATE
-                if quiet >= silence_secs and time.time() - started > 1.0:
-                    break
-
-            audio = np.concatenate(chunks).astype(np.float32) / 32768
-            set_state("thinking", "Transcribing")
-            segments, _ = whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True)
-            text = " ".join(s.text.strip() for s in segments).strip()
-            log.info("heard: %r", text)
-            if not text:
-                set_state("idle")
+            busy.acquire()
+            try:
+                handle_question(audio_q, whisper, speaker_id, max_secs, silence_secs)
+            finally:
                 oww.reset()
-                continue
+                while not audio_q.empty():  # ignore our own voice
+                    audio_q.get_nowait()
+                busy.release()
 
-            reply = post("/api/ask", {"text": text}, timeout=60).get("answer", "")
-            set_state("speaking", reply)
-            speak(reply)
-            set_state("idle")
-            oww.reset()
-            while not audio_q.empty():  # ignore our own voice
-                audio_q.get_nowait()
+
+def record_question(audio_q: queue.Queue, max_secs: float, silence_secs: float) -> np.ndarray:
+    """Collect audio until the speaker pauses, then return float32 samples."""
+    chunks, quiet, started = [], 0.0, time.time()
+    noise_floor = None
+    while time.time() - started < max_secs:
+        f = audio_q.get()
+        chunks.append(f)
+        rms = float(np.sqrt(np.mean((f.astype(np.float32) / 32768) ** 2)))
+        noise_floor = rms if noise_floor is None else min(noise_floor * 1.02 + 1e-5, rms + 0.002)
+        speaking = rms > max(0.012, noise_floor * 3)
+        quiet = 0.0 if speaking else quiet + FRAME / RATE
+        if quiet >= silence_secs and time.time() - started > 1.0:
+            break
+    return np.concatenate(chunks).astype(np.float32) / 32768
+
+
+def handle_question(audio_q, whisper, speaker_id, max_secs, silence_secs):
+    set_state("listening")
+    chime()
+    while not audio_q.empty():  # drop audio captured during the chime
+        audio_q.get_nowait()
+
+    audio = record_question(audio_q, max_secs, silence_secs)
+    set_state("thinking", "Transcribing")
+    segments, _ = whisper.transcribe(audio, language="en", beam_size=1, vad_filter=True)
+    text = " ".join(s.text.strip() for s in segments).strip()
+    log.info("heard: %r", text)
+    if not text:
+        set_state("idle")
+        return
+
+    speaker = None
+    if speaker_id is not None:
+        try:
+            speaker, score = speaker_id.identify(audio, RATE)
+            log.info("speaker: %s (%.2f)", speaker or "unknown", score)
+        except Exception as e:
+            log.warning("speaker ID failed: %s", e)
+
+    reply = post("/api/ask", {"text": text, "speaker": speaker}, timeout=60).get("answer", "")
+    set_state("speaking", reply)
+    speak(reply)
+    set_state("idle")
 
 
 if __name__ == "__main__":

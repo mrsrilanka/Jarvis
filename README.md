@@ -29,6 +29,10 @@ weather, live commute times, news headlines, and general questions. The AI behin
 - [Rollback](#rollback)
 - [Risks](#risks)
 - [Switching the AI provider](#switching-the-ai-provider)
+- [Household recognition](#household-recognition)
+  - [Voice recognition](#voice-recognition)
+  - [Face recognition (optional)](#face-recognition-optional)
+  - [Manage household members](#manage-household-members)
 - [Privacy](#privacy)
 - [Roadmap](#roadmap)
 
@@ -50,7 +54,8 @@ alongside always-on cards for weather, commute times and news.
 ### Out of scope
 
 - Any access to work systems, clusters or work accounts. This is a home project only.
-- Smart-home device control, cameras, and touch input.
+- Smart-home device control and touch input.
+- Cameras, except the optional face recognition add-on, which is off by default.
 
 ### How it works
 
@@ -99,6 +104,9 @@ flowchart TD
 4. **Voice.** The answer is spoken (macOS `say` on a Mac, Piper on Linux).
 5. **Dashboard.** The server pushes each step to the wall screen over a WebSocket, so the orb
    listens, thinks and speaks in sync, and the cards refresh every few minutes.
+6. **Who's talking (optional).** Voice recognition, and optionally a webcam, tell Jarvis which
+   household member it is talking to, so it can greet them by name and answer "my commute"
+   for that person. See [Household recognition](#household-recognition).
 
 ## About this repository
 
@@ -110,6 +118,8 @@ It does not host a service: you run it at home, with your own API keys.
 | `server/` | FastAPI app: the AI brain, live data sources (weather, traffic, news), the dashboard API and WebSocket. Built as a container. |
 | `voice/` | Wake word, speech-to-text and text-to-speech loop. Built as a container on Linux; runs natively on a Mac. |
 | `web/index.html` | The wall dashboard: 1080p landscape, no touch needed. |
+| `vision/` | Optional face recognition camera loop. Built as a container on Linux; runs natively on a Mac. |
+| `household/` | Local voice and face fingerprints. Git-ignored; created when you enrol people. |
 | `deploy/` | Kiosk service and setup script that make the host boot straight into the dashboard. |
 | `compose.yaml` | Podman Compose file that runs the server and voice containers together. |
 | `config.example.yaml` | Template for addresses, places, news feeds, AI provider and voice settings. |
@@ -379,6 +389,9 @@ podman compose logs -f voice                            # say "Hey Jarvis" and w
 | Slow transcription | `whisper_model: tiny.en` |
 | Mishears words | `whisper_model: small.en` |
 | Screen too bright at night | Adjust `display.night_start` and `display.night_end` |
+| Calls people by the wrong name | Raise `people.voice_threshold` or `people.face_threshold` by 0.05 |
+| Often says "Hi there" to enrolled people | Lower the threshold by 0.05, or re-enrol them where they normally stand |
+| Greets too often | Raise `people.greet_cooldown_minutes` |
 
 Restart after changes: `podman compose --profile voice restart`.
 
@@ -458,6 +471,16 @@ sudo reboot
 - Battery cap: remove the TLP thresholds or run `sudo apt remove tlp`.
 - BIOS: turn off the power-on-with-AC option.
 
+### Remove household recognition
+
+Turn off `people.voice_id` and `people.face_id` in `config.yaml`, then delete every stored
+fingerprint and restart:
+
+```bash
+rm -f household/voices.json household/faces.json
+podman compose --profile voice down && podman compose --profile voice up -d
+```
+
 ### Remove Jarvis completely
 
 ```bash
@@ -484,6 +507,9 @@ Revoke any API keys you no longer need in Google AI Studio, the Claude Console a
 | Internet or provider outage | No answers or live data | Dashboard keeps the last cached data; switch AI provider if one is down |
 | Operating system upgrade breaks something | Kiosk or containers fail to start | Upgrade when you have time to test; use [Rollback](#rollback) |
 | Privacy expectations | Household members unsure what is recorded | Explain the wake word and what is sent; see [Privacy](#privacy) |
+| Wrong person recognised | Jarvis uses someone else's name or commute | Tune thresholds; re-enrol in the real room; recognition is a convenience, never used for anything sensitive |
+| Voice or face fooled | Someone imitates a household member or holds up a photo | Nothing sensitive is tied to recognition, so the worst case is a wrong greeting |
+| Fingerprints copied | Someone with access to the host reads `household/` | Folder is mode 700, files 600, never committed; delete with one command |
 
 ## Switching the AI provider
 
@@ -495,11 +521,129 @@ podman compose restart server
 
 Both providers get the same tools and the same spoken-reply instructions in `server/llm.py`.
 
+## Household recognition
+
+Jarvis can tell household members apart and greet them by name. Once it knows who is talking,
+"my commute" means the gym for one person and school for another, and each person gets their
+own short conversation memory for follow-up questions.
+
+| Method | Needs | When it works | Default |
+|---|---|---|---|
+| Voice recognition | The existing mic | After "Hey Jarvis", from the question itself | On |
+| Face recognition | A USB webcam by the screen | As someone walks up, before they speak | Off |
+
+When voice recognition can't tell who is speaking, Jarvis uses the one person the camera saw
+in the last 45 seconds, if face recognition is on. Otherwise it answers without a name.
+
+Recognition is a convenience, not security. Don't connect anything sensitive to it.
+
+### Voice recognition
+
+Jarvis keeps a voice fingerprint for each enrolled person, using SpeechBrain's ECAPA speaker
+model on the host. Confident matches slowly update the fingerprint, so children's changing
+voices keep matching (`people.voice_adapt`).
+
+#### Add household members to `config.yaml`
+
+```yaml
+people:
+  voice_id: true
+  members:
+    - name: Rainer
+      commute: gym       # a places id: what "my commute" means for this person
+    - name: Alex
+      commute: school
+```
+
+#### Enrol each person
+
+Each person reads five short phrases, standing where they normally talk to Jarvis.
+
+On the Linux host:
+
+```bash
+podman compose --profile voice stop voice                       # free the microphone
+podman compose --profile voice run --rm voice python /app/voice/enroll.py --name Rainer
+podman compose --profile voice run --rm voice python /app/voice/enroll.py --name Alex
+podman compose --profile voice up -d            # restart with recognition on
+```
+
+On a Mac (voice loop running natively):
+
+```bash
+source .venv/bin/activate
+pip install -r voice/requirements.txt           # adds SpeechBrain and PyTorch
+python voice/enroll.py --name Rainer
+```
+
+The first run downloads the speaker model (about 80 MB). The voice container image is larger
+after this change because it includes PyTorch for the CPU.
+
+### Face recognition (optional)
+
+Uses OpenCV's YuNet face detector and SFace recognizer on the host. No cloud service is used.
+
+#### Turn it on
+
+1. Plug a USB webcam in by the screen, at about head height, and check it appears:
+   `ls /dev/video*`
+2. Set `people.face_id: true` in `config.yaml`.
+3. Start the camera container with the `face` profile:
+
+```bash
+podman compose --profile voice --profile face up -d --build
+```
+
+To start it on every boot, re-run the setup script with `face`:
+`sudo ./deploy/setup-minipc.sh "$USER" face`.
+
+#### Enrol each face
+
+Each person stands about 1 m from the camera for six seconds and turns their head slightly.
+
+```bash
+podman compose --profile face stop vision                      # free the camera
+podman compose --profile face run --rm vision python /app/vision/enroll_face.py --name Rainer
+podman compose --profile voice --profile face up -d
+```
+
+You can enrol from photos instead: copy them into `household/`, then pass
+`--photos /household/photo1.jpg /household/photo2.jpg`. Delete the photos afterwards.
+
+On a Mac, download the models once with `sh vision/get_models.sh`, then run
+`python vision/enroll_face.py --name Rainer` and `python vision/vision.py` natively.
+
+#### Greetings
+
+When the camera recognises someone, Jarvis says "Good morning, Rainer. It's 11 minutes to
+the gym." It greets each person at most once every `people.greet_cooldown_minutes`, never
+during night hours (`display.night_start` to `display.night_end`), and not while it is
+answering a question. Set `people.greet_on_sight: false` to keep recognition but skip the
+spoken greeting.
+
+### Manage household members
+
+```bash
+# Voice
+podman compose --profile voice run --rm voice python /app/voice/enroll.py --list
+podman compose --profile voice run --rm voice python /app/voice/enroll.py --remove Alex
+# Face
+podman compose --profile face run --rm vision python /app/vision/enroll_face.py --list
+podman compose --profile face run --rm vision python /app/vision/enroll_face.py --remove Alex
+```
+
+Re-enrol children every few months if recognition starts to miss them.
+
 ## Privacy
 
 - Audio is recorded only after the wake word, and transcription happens on the device.
 - Only the transcribed question text is sent to Gemini or Claude.
 - Addresses live only in the local `config.yaml`.
+- Voice and face recognition run entirely on the host. Jarvis keeps a fingerprint (a list of
+  numbers) per enrolled person in `household/`, never recordings or photos.
+- The optional camera processes a few frames a second in memory and stores nothing. Leave
+  `people.face_id: false` to keep the camera off entirely.
+- Enrol only people who agree to it, and explain to children what the camera and mic do.
 
 ## Roadmap
 
@@ -510,3 +654,5 @@ Both providers get the same tools and the same spoken-reply instructions in `ser
 - [ ] Wall-mount notes
 - [ ] `voice.input_device` and `voice.output_device` settings in `config.yaml`
 - [ ] Dedicated Linux Mint setup script
+- [x] Recognise household members by voice, with optional face recognition
+- [ ] Per-person news feeds and briefings
