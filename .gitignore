@@ -15,3 +15,7 @@ models/
 
 # OS
 .DS_Store
+
+# household voice and face fingerprints — personal, never commit
+household/*
+!household/.keep

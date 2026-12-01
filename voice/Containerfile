@@ -8,6 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY voice/requirements.txt /app/voice/requirements.txt
+# CPU-only PyTorch for speaker recognition (much smaller than the default GPU build).
+RUN pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 RUN pip install --no-cache-dir -r /app/voice/requirements.txt piper-tts
 
 # Natural-sounding offline voice for Piper (downloaded at build time).
@@ -20,6 +22,6 @@ COPY voice/ /app/voice/
 COPY config.example.yaml /app/config.example.yaml
 
 # Whisper and wake-word models are cached here between restarts.
-ENV HF_HOME=/cache/hf
+ENV HF_HOME=/cache/hf JARVIS_HOUSEHOLD=/household
 VOLUME ["/cache"]
 CMD ["python", "/app/voice/voice.py"]

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # One-time setup for the mini PC (Ubuntu Server 24.04 or newer).
-# Run from the repo folder:  sudo ./deploy/setup-minipc.sh <your-linux-username>
+# Run from the repo folder:  sudo ./deploy/setup-minipc.sh <your-linux-username> [face]
+# Add "face" to also start the optional face recognition camera loop.
 set -euo pipefail
 
 USER_NAME="${1:?usage: sudo $0 <linux-username>}"
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+PROFILES="--profile voice"
+[ "${2:-}" = "face" ] && PROFILES="--profile voice --profile face"
 
 echo "==> Installing Podman, the kiosk compositor and Chromium"
 apt-get update
@@ -13,6 +16,7 @@ apt-get install -y podman podman-compose cage chromium curl alsa-utils
 
 echo "==> Giving $USER_NAME access to audio and keeping their containers running after logout"
 usermod -aG audio,video,render "$USER_NAME"
+mkdir -p "$REPO_DIR/household" && chown "$USER_NAME:$USER_NAME" "$REPO_DIR/household" && chmod 700 "$REPO_DIR/household"
 loginctl enable-linger "$USER_NAME"
 
 echo "==> Installing kiosk service"
@@ -37,8 +41,8 @@ After=network-online.target
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=$REPO_DIR
-ExecStart=/usr/bin/podman compose --profile voice up -d
-ExecStop=/usr/bin/podman compose --profile voice down
+ExecStart=/usr/bin/podman compose $PROFILES up -d
+ExecStop=/usr/bin/podman compose $PROFILES down
 
 [Install]
 WantedBy=default.target
@@ -49,5 +53,5 @@ sudo -u "$USER_NAME" XDG_RUNTIME_DIR="/run/user/$USER_ID" systemctl --user enabl
 
 echo
 echo "Done. Next, as $USER_NAME:"
-echo "  cd $REPO_DIR && podman compose --profile voice up -d --build"
+echo "  cd $REPO_DIR && podman compose $PROFILES up -d --build"
 echo "Then reboot. The dashboard opens full-screen on its own."

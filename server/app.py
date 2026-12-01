@@ -3,7 +3,9 @@
 Endpoints
   GET  /                 the dashboard
   GET  /api/dashboard    weather, commute and news for the cards
-  POST /api/ask          {"text": "..."} -> {"answer": "..."}   (used by the voice loop)
+  POST /api/ask          {"text": "...", "speaker": "Rainer"|null} -> {"answer": "..."}
+  POST /api/presence     {"name": "Rainer", "source": "face"}  (camera saw someone)
+  GET  /api/say          next queued greeting for the voice loop to speak
   POST /api/state        {"state": "listening|thinking|speaking|idle", "text": "..."}
   WS   /ws               live orb state + conversation pushed to the dashboard
 """
@@ -23,6 +25,7 @@ from pydantic import BaseModel
 
 from data import DataHub
 from llm import Brain
+from people import Household
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
@@ -36,7 +39,8 @@ if not CONFIG_PATH.exists():
 CFG = yaml.safe_load(CONFIG_PATH.read_text())
 
 hub = DataHub(CFG)
-brain = Brain(CFG, hub)
+household = Household(CFG, hub)
+brain = Brain(CFG, hub, household)
 app = FastAPI(title="Jarvis")
 clients: set[WebSocket] = set()
 ask_lock = asyncio.Lock()
@@ -55,6 +59,13 @@ async def broadcast(msg: dict):
 
 class Ask(BaseModel):
     text: str
+    speaker: str | None = None
+
+
+class Presence(BaseModel):
+    name: str
+    source: str = "face"
+    score: float | None = None
 
 
 class State(BaseModel):
@@ -82,13 +93,28 @@ async def ask(q: Ask):
     text = q.text.strip()
     if not text:
         return {"answer": ""}
+    speaker = household.resolve_speaker(q.speaker)
     async with ask_lock:  # one question at a time
-        await broadcast({"type": "heard", "text": text})
+        await broadcast({"type": "heard", "text": text, "speaker": speaker})
         await broadcast({"type": "state", "state": "thinking"})
-        answer = await run_in_threadpool(brain.ask, text)
+        answer = await run_in_threadpool(brain.ask, text, speaker)
         await broadcast({"type": "answer", "text": answer})
-    log.info("Q: %s | A: %s", text, answer)
+    log.info("Q (%s): %s | A: %s", speaker or "unknown", text, answer)
     return {"answer": answer}
+
+
+@app.post("/api/presence")
+async def presence(p: Presence):
+    greeting = await run_in_threadpool(household.seen, p.name)
+    if greeting:
+        log.info("greeting %s (%s)", p.name, p.source)
+        await broadcast({"type": "greet", "name": p.name, "text": greeting})
+    return {"ok": True, "greeted": bool(greeting)}
+
+
+@app.get("/api/say")
+def say():
+    return {"text": household.next_say()}
 
 
 @app.post("/api/state")

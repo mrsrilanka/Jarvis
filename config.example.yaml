@@ -56,3 +56,22 @@ voice:
   tts: auto                    # auto, say (macOS), piper (Linux), espeak
   piper_voice: /models/piper/en_US-lessac-medium.onnx
   server_url: http://localhost:8080
+
+# Household recognition: greet people by name and personalise answers.
+# Fingerprints (numbers, never recordings or photos) are stored in ./household/,
+# which is git-ignored. Enrol each person once; see "Step 4: Set up household recognition".
+people:
+  voice_id: true               # recognise who is speaking (needs each person enrolled)
+  face_id: false               # optional: needs a USB webcam and the "face" profile
+  voice_threshold: 0.30        # raise if it mixes people up, lower if it often says "Hi there"
+  face_threshold: 0.40         # same idea for faces
+  voice_adapt: true            # slowly update fingerprints as voices change (kids)
+  greet_on_sight: true         # speak a greeting when the camera recognises someone
+  greet_cooldown_minutes: 120  # greet each person at most this often
+  camera: 0                    # webcam index (0 = first camera)
+  min_face_pixels: 80          # ignore faces smaller than this (people far away)
+  members:                     # REPLACE with your household. Names must match enrolment.
+    - name: Rainer
+      commute: gym             # what "my commute" means for this person (a places id)
+    - name: Alex
+      commute: school

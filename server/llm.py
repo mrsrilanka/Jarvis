@@ -23,16 +23,20 @@ Use the tools for anything about weather, commute or traffic, and news; never gu
 For other questions (general knowledge, homework help, recipes, ideas) answer from your own knowledge,
 and say so honestly if something may be out of date or you are not sure.
 This assistant is for home and family use only.
-Current local time: {now}. Household member's name: {name}. Known places: {places}."""
+Current local time: {now}. Household: {name}. Known places: {places}.
+{speaker}"""
 
 MAX_HISTORY = 6  # remember the last few exchanges for follow-ups like "and tomorrow?"
 
 
 class Brain:
-    def __init__(self, cfg: dict, hub: DataHub):
+    def __init__(self, cfg: dict, hub: DataHub, household=None):
         self.cfg = cfg
         self.hub = hub
+        self.household = household
+        self.histories: dict[str, list[tuple[str, str]]] = {}  # per speaker
         self.history: list[tuple[str, str]] = []
+        self.speaker: str | None = None
         self.provider = cfg.get("llm", {}).get("provider", "gemini")
 
     # ----- tools (shared by both providers) -----
@@ -63,13 +67,28 @@ class Brain:
             log.exception("tool %s failed", name)
             return {"error": str(e)}
 
+    def _speaker_note(self) -> str:
+        if not self.speaker:
+            return ("The speaker was not recognised. Don't guess a name; if they say 'my commute' "
+                    "and it's unclear which place they mean, ask briefly.")
+        note = (f"You are talking with {self.speaker}, a member of the household. "
+                f"Use their name naturally now and then, not in every reply.")
+        m = self.household.member(self.speaker) if self.household else {}
+        if m.get("commute"):
+            note += f" When {self.speaker} says 'my commute' or 'my drive', use place '{m['commute']}'."
+        return note
+
     def _system(self) -> str:
         places = ", ".join(f'{p["id"]} ({p["label"]})' for p in self.hub.places()) or "none"
         now = datetime.now(self.hub.tz).strftime("%A, %B %-d, %Y, %-I:%M %p")
-        return SYSTEM.format(now=now, name=self.cfg["home"].get("name", "friend"), places=places)
+        return SYSTEM.format(now=now, name=self.cfg["home"].get("name", "friend"), places=places,
+                             speaker=self._speaker_note())
 
     # ----- public -----
-    def ask(self, question: str) -> str:
+    def ask(self, question: str, speaker: str | None = None) -> str:
+        # Each person gets their own short conversation memory for follow-ups.
+        self.speaker = speaker
+        self.history = self.histories.setdefault(speaker or "", [])
         try:
             if self.provider == "claude":
                 answer = self._ask_claude(question)
@@ -83,7 +102,7 @@ class Brain:
             return f"Sorry, I couldn't reach my {self.provider} brain just now."
         answer = (answer or "").strip() or "Sorry, I didn't catch an answer for that."
         self.history.append((question, answer))
-        self.history = self.history[-MAX_HISTORY:]
+        del self.history[:-MAX_HISTORY]
         return answer
 
     # ----- Gemini (google-genai SDK, automatic function calling) -----

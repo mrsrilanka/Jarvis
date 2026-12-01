@@ -1,0 +1,20 @@
+# Optional face recognition. Linux only (the wall host). On macOS run vision.py natively.
+FROM docker.io/library/python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY vision/requirements.txt /app/vision/requirements.txt
+RUN pip install --no-cache-dir -r /app/vision/requirements.txt
+
+COPY vision/get_models.sh /app/vision/get_models.sh
+RUN sh /app/vision/get_models.sh /models/face
+
+COPY vision/ /app/vision/
+COPY config.example.yaml /app/config.example.yaml
+
+ENV JARVIS_FACE_MODELS=/models/face JARVIS_HOUSEHOLD=/household
+WORKDIR /app/vision
+CMD ["python", "/app/vision/vision.py"]

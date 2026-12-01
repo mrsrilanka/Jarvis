@@ -37,6 +37,7 @@ h2,h3{margin:0;font-weight:600}
 .convo{width:100%;max-width:640px;display:grid;gap:10px}
 .you,.ai{padding:10px 16px;border-radius:18px;max-width:94%;font-size:clamp(16px,2.2vh,22px);line-height:1.4}
 .you{justify-self:end;background:var(--line)}
+.who{display:block;font-size:.7em;color:var(--mute);font-weight:600}
 .ai{justify-self:start;background:color-mix(in srgb,var(--aqua) 14%,transparent);border:1px solid color-mix(in srgb,var(--aqua) 35%,transparent)}
 .right{display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:clamp(12px,2vh,22px);min-height:0}
 .wx{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}
@@ -214,7 +215,9 @@ const LABELS={idle:['Say "Hey Jarvis"',"I'm listening for you"],listening:['List
 let clearTimer;
 function setMode(m,sub){mode=LABELS[m]?m:'idle';const[a,b]=LABELS[mode];$('state').innerHTML=`${a}<small>${esc(sub||b)}</small>`;if(reduce)frame(performance.now());
  if(mode==='idle'){clearTimeout(clearTimer);clearTimer=setTimeout(()=>{$('convo').innerHTML=''},45000)}}
-function heard(t){clearTimeout(clearTimer);$('convo').innerHTML=`<div class="you">${esc(t)}</div>`}
+function heard(t,who){clearTimeout(clearTimer);$('convo').innerHTML=`<div class="you">${who?`<span class="who">${esc(who)}</span>`:''}${esc(t)}</div>`}
+function greet(name,t){clearTimeout(clearTimer);wake();$('convo').innerHTML='';answer(t);$('state').innerHTML=`Hi ${esc(name)}<small>Say "Hey Jarvis" to ask me anything</small>`;clearTimer=setTimeout(()=>{$('convo').innerHTML='';setMode('idle')},45000)}
+let awakeUntil=0;function wake(){awakeUntil=Date.now()+120000;document.body.classList.remove('is-night')}
 function answer(t){const c=$('convo');let el=c.querySelector('.ai');if(!el){el=document.createElement('div');el.className='ai';c.appendChild(el)}el.textContent=t}
 
 /* ---------- live connection to the Jarvis server ---------- */
@@ -222,7 +225,8 @@ function connect(){
  let ws;try{ws=new WebSocket(location.href.replace(/^http/,'ws').replace(/[#?].*$/,'').replace(/\/?$/,'/ws'))}catch(e){return}
  ws.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch(_){return}
   if(m.type==='state'){setMode(m.state,m.state==='thinking'?m.text:'');if(m.state==='speaking'&&m.text)answer(m.text)}
-  else if(m.type==='heard')heard(m.text);
+  else if(m.type==='heard'){wake();heard(m.text,m.speaker)}
+  else if(m.type==='greet')greet(m.name,m.text);
   else if(m.type==='answer')answer(m.text)};
  ws.onopen=()=>{ping=setInterval(()=>{try{ws.send('ping')}catch(_){}},25000)};
  ws.onclose=()=>{clearInterval(ping);if(live)setTimeout(connect,3000)};
@@ -235,7 +239,7 @@ const DEMO=[["How's the commute to school?","Drop-off is 18 minutes right now, a
  ["Any news this morning?","The city council approved new bike lanes on Main Street, and a cold front brings the first hard freeze this weekend."]];
 let di=0;const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function demo(){if(live)return;const[q,a]=DEMO[di++%DEMO.length];
- setMode('listening');await wait(1500);heard(q);setMode('thinking');await wait(1400);setMode('speaking');
+ setMode('listening');await wait(1500);heard(q,"Rainer");setMode('thinking');await wait(1400);setMode('speaking');
  const words=a.split(' ');for(let i=1;i<=words.length;i++){answer(words.slice(0,i).join(' '));await wait(reduce?0:110)}
  await wait(1200);setMode('idle')}
 
@@ -248,7 +252,7 @@ function tick(){const d=new Date(),h=d.getHours(),m=String(d.getMinutes()).padSt
  $('greet').innerHTML=`Good ${part}${data.name?`, <b>${esc(data.name)}</b>`:''} · ${date}`;
  const now=h*60+d.getMinutes(),a=mins(data.night_start||'22:00'),b=mins(data.night_end||'05:30');
  const night=a>b?(now>=a||now<b):(now>=a&&now<b);
- document.body.classList.toggle('is-night',night&&mode==='idle'&&live);}
+ document.body.classList.toggle('is-night',night&&mode==='idle'&&live&&Date.now()>awakeUntil);}
 
 load().then(()=>{connect();tick();if(!live)setTimeout(demo,2500)});
 setInterval(load,5*60*1000);setInterval(tick,10000);
