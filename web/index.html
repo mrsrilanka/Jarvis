@@ -144,7 +144,7 @@ const ICONS={
  storm:'<svg viewBox="0 0 24 24"><path d="M6 14h12a4 4 0 0 0 0-8 5 5 0 0 0-9.6 1.5A3.5 3.5 0 0 0 6 14z" fill="#8ba2a6"/><path d="M13 14l-3 5h3l-2 4" stroke="#f6b73c" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>'};
 
 /* Sample data, used only when the Jarvis server isn't reachable (preview mode). */
-const SAMPLE={name:"Rainer",provider:"gemini",updated:"",night_start:"22:00",night_end:"05:30",
+const SAMPLE={name:"Rainer",provider:"gemini",version:"preview",updated:"",night_start:"22:00",night_end:"05:30",
  weather:{temp:41,feels_like:36,condition:"partly cloudy",icon:"cloud",wind_mph:12,high:54,low:33,rain_chance_today:40,
   hourly:[["8 am",42,"cloud"],["10 am",47,"sun"],["12 pm",51,"sun"],["2 pm",54,"cloud"],["4 pm",52,"cloud"],["6 pm",46,"rain"]].map(([time,temp,icon])=>({time,temp,icon}))},
  commutes:[{label:"Kids' school drop-off",minutes:18,usual_minutes:14,delay_minutes:4,via:"I-435 N",leave_by:"7:32 AM"},
@@ -178,7 +178,7 @@ function render(d){
   ${r.leave_by?`<p style="grid-column:1/-1">Leave by <b class="num">${esc(r.leave_by)}</b></p>`:''}</div>`}).join('');
  const news=Array.isArray(d.news)?d.news:[];
  $('news').innerHTML=news.map(n=>`<li><span>${esc(n.source)}</span><div>${esc(n.title)}</div></li>`).join('')||'<li><span></span><div>News unavailable right now</div></li>';
- $('status').textContent=live?`Connected · brain: ${d.provider}`:'Preview with sample data · the Jarvis server is not connected';
+ $('status').textContent=live?`Jarvis v${d.version||'dev'} · brain: ${d.provider}`:'Preview with sample data · the Jarvis server is not connected';
  $('updated').textContent=d.updated?`Updated ${d.updated}`:'';
 }
 const cap=s=>s?s[0].toUpperCase()+s.slice(1):'';

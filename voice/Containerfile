@@ -1,6 +1,12 @@
 # Linux only (the mini PC). On macOS run voice.py natively — see README.
 FROM docker.io/library/python:3.12-slim
 
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="jarvis-voice" \
+      org.opencontainers.image.description="Jarvis voice loop" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.source="https://github.com/mrsrilanka/Jarvis"
+
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
       libportaudio2 libsndfile1 alsa-utils espeak-ng curl ca-certificates \

@@ -28,6 +28,7 @@ weather, live commute times, news headlines, and general questions. The AI behin
 - [Success criteria](#success-criteria)
 - [Rollback](#rollback)
 - [Risks](#risks)
+- [Versioning](#versioning)
 - [Switching the AI provider](#switching-the-ai-provider)
 - [Household recognition](#household-recognition)
   - [Voice recognition](#voice-recognition)
@@ -124,6 +125,9 @@ It does not host a service: you run it at home, with your own API keys.
 | `compose.yaml` | Podman Compose file that runs the server and voice containers together. |
 | `config.example.yaml` | Template for addresses, places, news feeds, AI provider and voice settings. |
 | `.env.example` | Template for API keys. |
+| `VERSION` | The current version number, for example `0.2.0`. |
+| `CHANGELOG.md` | What changed in each version, and anything to do when upgrading. |
+| `scripts/build.sh` | Builds the containers, tags them with the version, and starts Jarvis. |
 
 Your own `config.yaml` and `.env` are listed in `.gitignore`, so addresses and keys stay on
 your machine and are never committed.
@@ -401,8 +405,19 @@ Restart after changes: `podman compose --profile voice restart`.
 podman compose logs -f server          # what Jarvis heard and answered
 podman compose logs -f voice           # wake word and transcription
 arecord -l && aplay -l                 # check the mic and speaker are detected
-git pull && podman compose --profile voice up -d --build   # update to the latest version
+curl -s localhost:8080/healthz         # shows the running version
 ```
+
+To update, read [CHANGELOG.md](CHANGELOG.md) for anything to do first, then install the
+latest release:
+
+```bash
+git fetch --tags
+git checkout "$(git tag --sort=-v:refname | head -1)"   # newest release, for example v0.2.0
+./scripts/build.sh --profile voice                      # add --profile face if you use it
+```
+
+To follow `main` instead of releases: `git checkout main && git pull`, then the same build command.
 
 ## Success criteria
 
@@ -435,13 +450,29 @@ podman compose --profile voice restart
 
 ### Go back to an earlier version of Jarvis
 
+Every release has a tag (`v0.1.0`, `v0.2.0`, ...) and, once built with `scripts/build.sh`, its
+own container images. Check [CHANGELOG.md](CHANGELOG.md) for config changes between versions.
+
+Fastest: switch back to images you already built, without rebuilding.
+
 ```bash
-git log --oneline                                 # find the last good commit
-git checkout <commit>
-podman compose --profile voice up -d --build
+podman images localhost/jarvis-server              # list the versions you have built
+for svc in server voice; do                        # add vision if you use face recognition
+  podman tag localhost/jarvis-$svc:0.1.0 localhost/jarvis-$svc:latest
+done
+podman compose --profile voice up -d
 ```
 
-Return to the latest version with `git checkout main && git pull`, then rebuild.
+Full: check out the release and rebuild it.
+
+```bash
+git tag --sort=-v:refname                          # list releases
+git checkout v0.1.0
+./scripts/build.sh --profile voice
+```
+
+Return to the latest release with the update steps in
+[Step 8](#step-8-operate-and-update).
 
 ### Stop Jarvis
 
@@ -510,6 +541,35 @@ Revoke any API keys you no longer need in Google AI Studio, the Claude Console a
 | Wrong person recognised | Jarvis uses someone else's name or commute | Tune thresholds; re-enrol in the real room; recognition is a convenience, never used for anything sensitive |
 | Voice or face fooled | Someone imitates a household member or holds up a photo | Nothing sensitive is tied to recognition, so the worst case is a wrong greeting |
 | Fingerprints copied | Someone with access to the host reads `household/` | Folder is mode 700, files 600, never committed; delete with one command |
+
+## Versioning
+
+Jarvis uses [Semantic Versioning](https://semver.org/). It stays on **0.x** while it's being
+tested at home; **1.0.0** comes after a couple of weeks on the wall with every
+[success criterion](#success-criteria) passing.
+
+| Change | Example | Bump |
+|---|---|---|
+| New feature, or a `config.yaml` change existing setups must act on | Household recognition | Minor: 0.2.0 → 0.3.0 |
+| Bug fix or documentation only | Fix a greeting typo | Patch: 0.2.0 → 0.2.1 |
+
+The running version appears in the dashboard footer, in `curl localhost:8080/healthz`, and as
+a label on each container image.
+
+### Release checklist
+
+1. Each pull request adds a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
+2. When ready to release, open a pull request that renames **Unreleased** to the new version
+   and today's date, adds a fresh empty **Unreleased** section, and updates `VERSION`.
+3. After it merges, tag the merge commit and push the tag:
+
+   ```bash
+   git checkout main && git pull
+   git tag -a v0.3.0 -m "Jarvis 0.3.0"
+   git push origin v0.3.0
+   ```
+
+4. Optionally create a GitHub release from the tag, pasting that version's changelog section.
 
 ## Switching the AI provider
 

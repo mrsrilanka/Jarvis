@@ -6,6 +6,8 @@ services:
     build:
       context: .
       dockerfile: server/Containerfile
+      args:
+        VERSION: ${JARVIS_VERSION:-dev}
     image: localhost/jarvis-server:latest
     container_name: jarvis-server
     ports:
@@ -22,6 +24,8 @@ services:
     build:
       context: .
       dockerfile: voice/Containerfile
+      args:
+        VERSION: ${JARVIS_VERSION:-dev}
     image: localhost/jarvis-voice:latest
     container_name: jarvis-voice
     depends_on: [server]
@@ -43,6 +47,8 @@ services:
     build:
       context: .
       dockerfile: vision/Containerfile
+      args:
+        VERSION: ${JARVIS_VERSION:-dev}
     image: localhost/jarvis-vision:latest
     container_name: jarvis-vision
     depends_on: [server]
