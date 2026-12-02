@@ -33,6 +33,7 @@ weather, live commute times, news headlines, and general questions. The AI behin
   - [Voice recognition](#voice-recognition)
   - [Face recognition (optional)](#face-recognition-optional)
   - [Manage household members](#manage-household-members)
+- [Camera add-on: Eagle Eye](#camera-add-on-eagle-eye)
 - [Privacy](#privacy)
 - [Roadmap](#roadmap)
 
@@ -55,7 +56,8 @@ alongside always-on cards for weather, commute times and news.
 
 - Any access to work systems, clusters or work accounts. This is a home project only.
 - Smart-home device control and touch input.
-- Cameras, except the optional face recognition add-on, which is off by default.
+- Cameras, except the optional face recognition add-on, which is off by default. Outdoor
+  and doorbell cameras live in the separate [Eagle Eye](#camera-add-on-eagle-eye) project.
 
 ### How it works
 
@@ -634,6 +636,22 @@ podman compose --profile face run --rm vision python /app/vision/enroll_face.py 
 
 Re-enrol children every few months if recognition starts to miss them.
 
+## Camera add-on: Eagle Eye
+
+Camera alerts are a separate, optional project in its own repository,
+**mrsrilanka/eagle-eye** (private). It watches the Blink cameras and the Ring doorbell
+through Home Assistant, describes new clips with Claude, and checks camera health.
+There is no live video.
+
+- **Independent:** Eagle Eye runs as its own Podman stack on the same host. Jarvis works
+  the same whether Eagle Eye is running or not, so test Jarvis first and add cameras later.
+- **How they connect:** Eagle Eye publishes announcements on MQTT topic `jarvis/announce`
+  and serves a visitor summary at `http://localhost:8099/api/summary`.
+- **Status:** Eagle Eye v0.1.0 is built. Jarvis does not consume its announcements yet;
+  that is on the roadmap below.
+
+See the Eagle Eye README for setup and the announcement format.
+
 ## Privacy
 
 - Audio is recorded only after the wake word, and transcription happens on the device.
@@ -656,3 +674,4 @@ Re-enrol children every few months if recognition starts to miss them.
 - [ ] Dedicated Linux Mint setup script
 - [x] Recognise household members by voice, with optional face recognition
 - [ ] Per-person news feeds and briefings
+- [ ] Speak and show [Eagle Eye](#camera-add-on-eagle-eye) camera announcements, and answer "who came by today?"
