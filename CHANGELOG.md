@@ -16,6 +16,11 @@ new version and date, updates `VERSION`, and tags the merge commit (see
 
 ## [Unreleased]
 
+### Added
+
+- `deploy/setup-mint.sh`: prepares a Linux Mint 22.x laptop (README Step 1.2 to 1.8) in one
+  command, with `--battery-limit` to stop charging at 80% and `--undo` to remove its changes.
+
 ## [0.2.0] - Not yet released
 
 ### Added
