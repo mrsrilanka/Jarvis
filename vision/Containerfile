@@ -1,6 +1,12 @@
 # Optional face recognition. Linux only (the wall host). On macOS run vision.py natively.
 FROM docker.io/library/python:3.12-slim
 
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="jarvis-vision" \
+      org.opencontainers.image.description="Jarvis face recognition" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.source="https://github.com/mrsrilanka/Jarvis"
+
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*

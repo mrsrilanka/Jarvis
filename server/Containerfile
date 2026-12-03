@@ -1,5 +1,11 @@
 FROM docker.io/library/python:3.12-slim
 
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="jarvis-server" \
+      org.opencontainers.image.description="Jarvis server" \
+      org.opencontainers.image.version="$VERSION" \
+      org.opencontainers.image.source="https://github.com/mrsrilanka/Jarvis"
+
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 
@@ -9,6 +15,7 @@ RUN pip install --no-cache-dir -r /app/server/requirements.txt
 COPY server/ /app/server/
 COPY web/ /app/web/
 COPY config.example.yaml /app/config.example.yaml
+COPY VERSION /app/VERSION
 
 RUN useradd -r -u 10001 jarvis
 USER jarvis

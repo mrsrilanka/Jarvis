@@ -37,11 +37,13 @@ if not CONFIG_PATH.exists():
     CONFIG_PATH = ROOT / "config.example.yaml"
     log.warning("config.yaml not found, using config.example.yaml")
 CFG = yaml.safe_load(CONFIG_PATH.read_text())
+VERSION = (ROOT / "VERSION").read_text().strip() if (ROOT / "VERSION").exists() else "dev"
+log.info("Jarvis %s starting", VERSION)
 
 hub = DataHub(CFG)
 household = Household(CFG, hub)
 brain = Brain(CFG, hub, household)
-app = FastAPI(title="Jarvis")
+app = FastAPI(title="Jarvis", version=VERSION)
 clients: set[WebSocket] = set()
 ask_lock = asyncio.Lock()
 
@@ -80,12 +82,12 @@ def index():
 
 @app.get("/healthz")
 def health():
-    return {"ok": True, "provider": brain.provider}
+    return {"ok": True, "version": VERSION, "provider": brain.provider}
 
 
 @app.get("/api/dashboard")
 async def dashboard():
-    return JSONResponse(await run_in_threadpool(hub.dashboard))
+    return JSONResponse(await run_in_threadpool(hub.dashboard) | {"version": VERSION})
 
 
 @app.post("/api/ask")
