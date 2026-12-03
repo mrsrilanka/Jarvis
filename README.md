@@ -123,7 +123,7 @@ It does not host a service: you run it at home, with your own API keys.
 | `web/index.html` | The wall dashboard: 1080p landscape, no touch needed. |
 | `vision/` | Optional face recognition camera loop. Built as a container on Linux; runs natively on a Mac. |
 | `household/` | Local voice and face fingerprints. Git-ignored; created when you enrol people. |
-| `deploy/` | Kiosk service and setup script that make the host boot straight into the dashboard. |
+| `deploy/` | Kiosk service and setup scripts: `setup-mint.sh` prepares a Linux Mint laptop (Step 1); `setup-minipc.sh` makes the host boot straight into the dashboard (Step 5). |
 | `compose.yaml` | Podman Compose file that runs the server and voice containers together. |
 | `config.example.yaml` | Template for addresses, places, news feeds, AI provider and voice settings. |
 | `.env.example` | Template for API keys. |
@@ -186,6 +186,22 @@ Pricing, free tiers and model names change often; check the providers before rel
 ### Step 1: Prepare the host
 
 Do this once. Steps 1.1 to 1.3 apply to both hosts; steps 1.4 to 1.8 are for a laptop.
+
+**Linux Mint shortcut.** On Mint 22.x, `deploy/setup-mint.sh` does steps 1.2 to 1.8 for you,
+except the BIOS setting in 1.6. It needs the code first, so clone it now (Step 2 then just
+confirms it's there):
+
+```bash
+sudo apt install -y git
+git clone https://github.com/mrsrilanka/Jarvis.git ~/jarvis && cd ~/jarvis
+sudo ./deploy/setup-mint.sh --battery-limit     # leave out --battery-limit to keep charging to 100%
+sudo reboot
+```
+
+The script is safe to run again. Every setting it adds is in its own small file, and
+`sudo ./deploy/setup-mint.sh --undo` removes them all (see
+[Undo the laptop settings](#undo-the-laptop-settings)). Then continue at
+[Step 2](#step-2-get-the-code). To do everything by hand instead, follow 1.1 to 1.8 below.
 
 #### 1.1 Check the operating system version
 
@@ -499,6 +515,15 @@ sudo reboot
 
 ### Undo the laptop settings
 
+If you used `deploy/setup-mint.sh`, one command removes its lid, sleep and battery settings:
+
+```bash
+sudo ./deploy/setup-mint.sh --undo
+sudo reboot
+```
+
+Then turn off the BIOS power-on option. If you set things up by hand instead:
+
 - Lid and sleep: remove the `HandleLidSwitch` lines from `/etc/systemd/logind.conf` and
   restore the Power Management settings.
 - Battery cap: remove the TLP thresholds or run `sudo apt remove tlp`.
@@ -731,7 +756,7 @@ See the Eagle Eye README for setup and the announcement format.
 - [x] Hardware list
 - [ ] Wall-mount notes
 - [ ] `voice.input_device` and `voice.output_device` settings in `config.yaml`
-- [ ] Dedicated Linux Mint setup script
+- [x] Dedicated Linux Mint setup script
 - [x] Recognise household members by voice, with optional face recognition
 - [ ] Per-person news feeds and briefings
 - [ ] Speak and show [Eagle Eye](#camera-add-on-eagle-eye) camera announcements, and answer "who came by today?"
